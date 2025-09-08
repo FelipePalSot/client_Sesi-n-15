@@ -15,8 +15,10 @@
   <h1>Lista de Pedido para Logística:</h1>
   
   <p>Número de pedido: <span id="contador">0</span></p>
+  <p>Monto Total Acumulado: S/ <span id="totalMonto">0.00</span></p>
   <input type="text" id="usuarioTo" placeholder="Enviar Mensaje a "> <br> <br>
-  <input type="text" id="mensajeTo" placeholder="Mensaje"> <br> <br>
+  <input type="text" id="mensajeTo" placeholder="Pedido"> <br> <br>
+  <input type="number" id="precioTo" placeholder="Precio del pedido"> <br> <br>
  
   <button onclick="javascript:fnEscribirA()">Enviar</button>
   
@@ -26,44 +28,90 @@
 
   <!--script src="/socket.io/socket.io.js"></script-->
   <script>
-    const socket = io("http://localhost:4001");
-    //const socket = io("https://4672-38-25-51-60.ngrok-free.app");
-    const usuario = prompt("Nombre del cliente:");
-    document.getElementById("usuario").value=usuario;
-    
-    socket.emit("matriculado", usuario);
+  const baseURL = "http://localhost:4001"; // o tu URL de ngrok
+  const socket = io(baseURL);
 
-    let contadorMensajes = 0; // contador visible
+  const usuario = prompt("Nombre del cliente:");
+  document.getElementById("usuario").value = usuario;
 
-    socket.on("nuevaNotificacion", (notificacion) => {
-      const list = document.getElementById("lista");
-      const item = document.createElement("li");
+  socket.emit("matriculado", usuario);
 
-      const fechaActual = new Date().toLocaleDateString(); // fecha de hoy
-      const horaNotif = new Date(notificacion.fecha_registro).toLocaleTimeString();
+  let contadorMensajes = 0;
+  let montoTotal = 0;
 
-      item.textContent = `
-      mensaje: ${notificacion.mensaje}
-      Fecha: ${fechaActual}
-      Hora: (${horaNotif})
-      `;
-      list.prepend(item);
-    });
+  // Cargar notificaciones del usuario (GET /api/v1/notificacion/:email)
+  async function loadNotificaciones() {
+    const res = await fetch(`${baseURL}/api/v1/notificacion/${encodeURIComponent(usuario)}`);
+    const data = await res.json();
+    const list = document.getElementById("lista");
+    list.innerHTML = "";
+    data.forEach(renderNotificacion);
+  }
 
-    
-    function fnEscribirA(){
-      const email = document.getElementById("usuarioTo").value;
-      const mensaje = document.getElementById("mensajeTo").value;
-      
-      fetch("http://localhost:4001/api/v1/notificacion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, mensaje }),
-      });
-      contadorMensajes++;
-      document.getElementById("contador").textContent = contadorMensajes;
+  function renderNotificacion(n) {
+    const list = document.getElementById("lista");
+    const li = document.createElement("li");
+
+    const fecha = new Date(n.fecha_registro).toLocaleDateString();
+    const hora = new Date(n.fecha_registro).toLocaleTimeString();
+
+    li.textContent = `Producto: ${n.mensaje} | S/ ${n.precio} | Fecha: ${fecha} - Hora: ${hora} `;
+    if (!n.lectura) {
+      const btn = document.createElement("button");
+      btn.textContent = "Marcar como leída";
+      btn.onclick = () => marcarLeida(n._id, li, btn);
+      li.append(" ", btn);
+    } else {
+      li.style.opacity = 0.7;
+    }
+    list.prepend(li);
+  }
+
+  async function marcarLeida(id, li, btn) {
+    const res = await fetch(`${baseURL}/api/v1/notificacion/${id}/leer`, { method: "PATCH" });
+    const actualizado = await res.json();
+    // Reflejar estado en UI
+    li.style.opacity = 0.7;
+    if (btn) btn.remove();
+  }
+
+  // Socket: cuando llega una nueva notificación
+  socket.on("nuevaNotificacion", (notificacion) => {
+    renderNotificacion(notificacion);
+  });
+
+  // Enviar nueva notificación (POST /api/v1/notificacion)
+  async function fnEscribirA(){
+    const email = document.getElementById("usuarioTo").value;
+    const mensaje = document.getElementById("mensajeTo").value;
+    const precio = parseFloat(document.getElementById("precioTo").value);
+
+    if (!email || !mensaje || isNaN(precio) || precio <= 0) {
+      alert("Completa email, mensaje y precio válido.");
+      return;
     }
 
-  </script>
+    await fetch(`${baseURL}/api/v1/notificacion`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, mensaje, precio })
+    });
+
+    contadorMensajes++;
+    document.getElementById("contador").textContent = contadorMensajes;
+
+    montoTotal += precio;
+    document.getElementById("totalMonto").textContent = montoTotal.toFixed(2);
+
+    document.getElementById("mensajeTo").value = "";
+    document.getElementById("precioTo").value = "";
+  }
+
+  // Exponer la función al botón
+  window.fnEscribirA = fnEscribirA;
+
+  // Cargar al iniciar
+  loadNotificaciones();
+</script>
 </body>
 </html>
